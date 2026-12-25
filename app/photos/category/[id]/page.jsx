@@ -3,16 +3,29 @@ import { notFound } from "next/navigation";
 import FloatingHearts from "@/components/FloatingHearts";
 import LogoutLink from "@/components/LogoutLink";
 import SiteNav from "@/components/SiteNav";
-import CategoryEventTree from "@/components/CategoryEventTree";
-import events from "@/data/events.json";
-import { getCategoryById } from "@/lib/photoIndex";
+import CategoryPhotosClient from "@/components/CategoryPhotosClient";
+import seedEvents from "@/data/events.json";
+import seedAlbums from "@/data/albums.json";
+import { buildCategoriesFromEvents, getCategoryById } from "@/lib/photoIndex";
+import { listEvents } from "@/lib/db/eventService";
+import { listYears } from "@/lib/db/yearService";
 
-export function generateStaticParams() {
-  return events.map((c) => ({ id: c.id }));
-}
+export const dynamic = "force-dynamic";
 
-export default function CategoryPage({ params }) {
-  const category = getCategoryById(events, params.id);
+export default async function CategoryPage({ params }) {
+  let categories = seedEvents;
+  let years = seedAlbums;
+
+  try {
+    const [dbEvents, dbYears] = await Promise.all([listEvents(), listYears()]);
+    categories = buildCategoriesFromEvents(dbEvents);
+    years = dbYears;
+  } catch {
+    categories = seedEvents;
+    years = seedAlbums;
+  }
+
+  const category = getCategoryById(categories, params.id);
   if (!category) notFound();
 
   return (
@@ -31,15 +44,13 @@ export default function CategoryPage({ params }) {
           href={category.driveUrl}
           target="_blank"
           rel="noopener noreferrer"
-          className="text-xs text-rose font-semibold uppercase tracking-widest mb-8 relative z-10"
+          className="text-xs text-rose font-semibold uppercase tracking-widest mb-6 relative z-10"
         >
           Open full {category.label} folder →
         </a>
       )}
 
-      <div className="relative z-10 w-full flex justify-center">
-        <CategoryEventTree items={category.events || []} />
-      </div>
+      <CategoryPhotosClient initialCategory={category} years={years} />
 
       <Link href="/home#timeline" className="text-xs text-inkrose/50 uppercase tracking-widest mt-10 hover:text-inkrose relative z-10">
         ← Back to Photos

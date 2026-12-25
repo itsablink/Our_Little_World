@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { requireAuth } from "@/lib/session";
 import {
   getMessagesFromDb,
   saveMessageToDb,
@@ -6,7 +7,9 @@ import {
   deleteMessageFromDb
 } from "@/lib/db/messageService";
 
-export async function GET() {
+export async function GET(request) {
+  const authError = requireAuth(request);
+  if (authError) return authError;
   try {
     const memories = await getMessagesFromDb();
     return NextResponse.json({ ok: true, memories });
@@ -20,6 +23,8 @@ export async function GET() {
 }
 
 export async function POST(request) {
+  const authError = requireAuth(request);
+  if (authError) return authError;
   try {
     const body = await request.json();
     if (!body.title || !body.message) {
@@ -37,6 +42,8 @@ export async function POST(request) {
 }
 
 export async function PUT(request) {
+  const authError = requireAuth(request);
+  if (authError) return authError;
   try {
     const { id, ...patch } = await request.json();
     if (!id) {
@@ -54,6 +61,8 @@ export async function PUT(request) {
 }
 
 export async function DELETE(request) {
+  const authError = requireAuth(request);
+  if (authError) return authError;
   try {
     const { searchParams } = new URL(request.url);
     const id = searchParams.get("id");

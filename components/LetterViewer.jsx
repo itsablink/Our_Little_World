@@ -2,12 +2,14 @@
 
 import { AnimatePresence, motion } from "framer-motion";
 import { X, ChevronLeft, ChevronRight } from "lucide-react";
+import { toDriveDirectImageUrl } from "@/lib/yearParser";
 
 function isReady(url) {
   return Boolean(url) && !url.startsWith("REPLACE_WITH");
 }
 
 function formatDate(dateStr) {
+  if (!dateStr) return "";
   const d = new Date(dateStr);
   if (Number.isNaN(d.getTime())) return dateStr;
   return d.toLocaleDateString(undefined, { day: "numeric", month: "long", year: "numeric" });
@@ -16,6 +18,7 @@ function formatDate(dateStr) {
 export default function LetterViewer({ letter, onClose, onPrev, onNext, hasPrev, hasNext }) {
   if (!letter) return null;
   const ready = isReady(letter.imageUrl);
+  const displayUrl = toDriveDirectImageUrl(letter.imageUrl);
 
   return (
     <AnimatePresence>
@@ -37,7 +40,7 @@ export default function LetterViewer({ letter, onClose, onPrev, onNext, hasPrev,
           <div className="flex items-center justify-between px-5 py-4 border-b border-white/40">
             <div>
               <p className="font-display text-lg text-wine">{letter.title}</p>
-              <p className="text-xs text-inkrose/60">{formatDate(letter.date)}</p>
+              {letter.date && <p className="text-xs text-inkrose/60">{formatDate(letter.date)}</p>}
             </div>
             <button onClick={onClose} className="text-inkrose/60 hover:text-inkrose p-1" aria-label="Close">
               <X size={22} />
@@ -47,14 +50,15 @@ export default function LetterViewer({ letter, onClose, onPrev, onNext, hasPrev,
           <div className="flex-1 overflow-auto flex items-center justify-center bg-white/30 p-4">
             {ready ? (
               <img
-                src={letter.imageUrl}
+                src={displayUrl}
                 alt={letter.title}
+                referrerPolicy="no-referrer"
                 className="max-w-full max-h-[60vh] object-contain rounded-xl shadow-glass"
               />
             ) : (
               <div className="text-center py-16 px-6">
                 <p className="text-4xl mb-3">💌</p>
-                <p className="text-inkrose/60 text-sm">This letter's photo hasn't been added yet.</p>
+                <p className="text-inkrose/60 text-sm">This letter&apos;s photo hasn&apos;t been added yet.</p>
               </div>
             )}
           </div>

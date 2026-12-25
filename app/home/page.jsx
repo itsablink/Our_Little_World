@@ -1,18 +1,38 @@
 import Link from "next/link";
 import FloatingHearts from "@/components/FloatingHearts";
-import YearCard from "@/components/YearCard";
+import YearChaptersSection from "@/components/YearChaptersSection";
 import EventCard from "@/components/EventCard";
 import LogoutLink from "@/components/LogoutLink";
 import SiteNav from "@/components/SiteNav";
 import TodayInOurStory from "@/components/TodayInOurStory";
-import albums from "@/data/albums.json";
-import events from "@/data/events.json";
+import seedAlbums from "@/data/albums.json";
+import seedEvents from "@/data/events.json";
 import diaryEntries from "@/data/diary.json";
 import letters from "@/data/letters.json";
-import { buildYearIndex } from "@/lib/photoIndex";
+import { buildCategoriesFromEvents, buildYearIndex } from "@/lib/photoIndex";
+import { listYears } from "@/lib/db/yearService";
+import { listEvents } from "@/lib/db/eventService";
 
-export default function HomePage() {
-  const yearIndex = buildYearIndex(events);
+export const dynamic = "force-dynamic";
+
+export default async function HomePage() {
+  let years = seedAlbums;
+  let categories = seedEvents;
+
+  try {
+    years = await listYears();
+  } catch {
+    years = seedAlbums;
+  }
+
+  try {
+    const dbEvents = await listEvents();
+    categories = buildCategoriesFromEvents(dbEvents);
+  } catch {
+    categories = seedEvents;
+  }
+
+  const yearIndex = buildYearIndex(categories);
 
   return (
     <main className="relative overflow-hidden w-full min-h-screen">
@@ -41,7 +61,7 @@ export default function HomePage() {
 
       {/* Today in Our Story */}
       <section id="today" className="px-6 pb-20 relative z-10">
-        <TodayInOurStory events={events} diarySeed={diaryEntries} letters={letters} />
+        <TodayInOurStory events={categories} diarySeed={diaryEntries} letters={letters} />
       </section>
 
       {/* Section 2 — Timeline intro */}
@@ -54,11 +74,7 @@ export default function HomePage() {
 
       {/* Section 3 — Years */}
       <section className="px-6 pb-20 relative z-10">
-        <div className="flex flex-wrap justify-center gap-6 max-w-4xl mx-auto">
-          {albums.map((album) => (
-            <YearCard key={album.id} album={album} hasEvents={Boolean(yearIndex[album.id])} />
-          ))}
-        </div>
+        <YearChaptersSection initialYears={years} yearIndex={yearIndex} />
       </section>
 
       {/* Section 4 — Events */}
@@ -68,7 +84,7 @@ export default function HomePage() {
           The same memories, sorted a different way.
         </p>
         <div className="grid grid-cols-2 md:grid-cols-3 gap-4 max-w-3xl mx-auto">
-          {events.map((event) => (
+          {categories.map((event) => (
             <EventCard key={event.id} event={event} />
           ))}
         </div>
@@ -120,11 +136,11 @@ export default function HomePage() {
             <span className="text-2xl animate-pulseSoft">💖</span>
           </div>
           <p className="font-display italic text-inkrose/85 text-base md:text-lg leading-relaxed mb-4 text-balance">
-            "I know I might have left a lot of cute pics and clicks of us ofc. Tbh, it's kinda not possible to condense 4 complete years of <span className="inline-block">us › (thu thu thu🧿)</span> to just a drive or website. But yaa here it is just a small gift to u sweetie — <span className="inline-block">Happy Anni Dudee › ❤️✨"</span>
+            &quot;I know I might have left a lot of cute pics and clicks of us ofc. Tbh, it&apos;s kinda not possible to condense 4 complete years of <span className="inline-block">us › (thu thu thu🧿)</span> to just a drive or website. But yaa here it is just a small gift to u sweetie — <span className="inline-block">Happy Anni Dudee › ❤️✨&quot;</span>
           </p>
           <div className="h-px bg-wine/15 w-1/2 mx-auto my-4" />
           <p className="font-display italic text-wine font-semibold text-sm md:text-base text-balance">
-            Let's keep growing together and expanding our happy memories to the <span className="inline-block">fullest › 🧿</span>
+            Let&apos;s keep growing together and expanding our happy memories to the <span className="inline-block">fullest › 🧿</span>
           </p>
         </div>
       </section>

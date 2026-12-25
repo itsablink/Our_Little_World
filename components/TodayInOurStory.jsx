@@ -20,18 +20,42 @@ export default function TodayInOurStory({ events, diarySeed, letters }) {
     async function loadPool() {
       const pool = [];
 
-      getAllLeafEvents(events).forEach((leaf) => {
+      // 1. Dynamic Events / Photos from /api/events (fallback to props)
+      let eventCategories = events || [];
+      try {
+        const res = await fetch("/api/events", { cache: "no-store" });
+        const data = await res.json();
+        if (res.ok && data.ok && Array.isArray(data.categories)) {
+          eventCategories = data.categories;
+        }
+      } catch {
+        // fallback to server-passed events
+      }
+
+      getAllLeafEvents(eventCategories).forEach((leaf) => {
         pool.push({
           kind: "photo",
           emoji: leaf.categoryEmoji || "📸",
-          title: `${leaf.label} (${leaf.year})`,
+          title: leaf.year ? `${leaf.label} (${leaf.year})` : leaf.label,
           subtitle: `${leaf.categoryLabel} memories`,
           href: leaf.driveUrl,
           external: true
         });
       });
 
-      (letters || []).forEach((letter) => {
+      // 2. Dynamic Letters from /api/letters (fallback to props)
+      let activeLetters = letters || [];
+      try {
+        const res = await fetch("/api/letters", { cache: "no-store" });
+        const data = await res.json();
+        if (res.ok && data.ok && Array.isArray(data.letters)) {
+          activeLetters = data.letters;
+        }
+      } catch {
+        // fallback to server-passed letters
+      }
+
+      activeLetters.forEach((letter) => {
         pool.push({
           kind: "letter",
           emoji: "💌",
@@ -42,6 +66,7 @@ export default function TodayInOurStory({ events, diarySeed, letters }) {
         });
       });
 
+      // 3. Dynamic Diary entries from /api/diary
       try {
         const diaryEntries = await fetchEntriesFromApi();
         (diaryEntries || []).forEach((entry) => {
@@ -54,8 +79,7 @@ export default function TodayInOurStory({ events, diarySeed, letters }) {
             external: false
           });
         });
-      } catch (err) {
-        // If DB not connected or fails, fallback to diarySeed if provided
+      } catch {
         (diarySeed || []).forEach((entry) => {
           pool.push({
             kind: "diary",
@@ -68,6 +92,7 @@ export default function TodayInOurStory({ events, diarySeed, letters }) {
         });
       }
 
+      // 4. Dynamic Messages from /api/messages
       try {
         const activeMemories = await fetchMemoriesFromApi();
         (activeMemories || []).forEach((memory) => {
@@ -80,7 +105,7 @@ export default function TodayInOurStory({ events, diarySeed, letters }) {
             external: false
           });
         });
-      } catch (err) {
+      } catch {
         // Message memories API failed or unconfigured
       }
 
