@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { revalidatePath } from "next/cache";
 import { requireAuth } from "@/lib/session";
 import {
   isDriveConfigured,
@@ -72,6 +73,12 @@ export async function POST(request) {
       driveUrl: createdFolder.driveUrl,
       driveFolderId: createdFolder.id
     });
+
+    revalidatePath("/home");
+    revalidatePath(`/photos/year/${numericYear}`);
+    if (event.categoryId) {
+      revalidatePath(`/photos/category/${event.categoryId}`);
+    }
 
     return NextResponse.json({
       ok: true,

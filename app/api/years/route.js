@@ -1,6 +1,10 @@
 import { NextResponse } from "next/server";
+import { revalidatePath } from "next/cache";
 import { requireAuth } from "@/lib/session";
-import { listYears, createYear, updateYear } from "@/lib/db/yearService";
+import { listYears, getYearById, createYear, updateYear } from "@/lib/db/yearService";
+
+export const dynamic = "force-dynamic";
+export const revalidate = 0;
 
 // Note: No DELETE handler by design (No Delete Policy).
 
@@ -23,13 +27,35 @@ export async function POST(request) {
 
   try {
     const body = await request.json();
+    const id = String(body.year || body.label || "").trim();
+
+    if (/^(19|20)\d{2}$/.test(id)) {
+      const existing = await getYearById(id);
+      if (existing) {
+        return NextResponse.json(
+          {
+            ok: false,
+            exists: true,
+            error: "Year already exists",
+            year: existing,
+            url: `/photos/year/${id}`
+          },
+          { status: 409 }
+        );
+      }
+    }
+
     const year = await createYear({
       year: body.year,
       label: body.label,
       subtitle: body.subtitle,
       bgImage: body.bgImage
     });
-    return NextResponse.json({ ok: true, year });
+
+    revalidatePath("/home");
+    revalidatePath(`/photos/year/${year.id}`);
+
+    return NextResponse.json({ ok: true, year, url: `/photos/year/${year.id}` });
   } catch (error) {
     console.error("[API /api/years POST Error]", error);
     return NextResponse.json({ ok: false, error: error.message || "Failed to create year" }, { status: 400 });
@@ -50,6 +76,10 @@ export async function PATCH(request) {
       subtitle: body.subtitle,
       bgImage: body.bgImage
     });
+
+    revalidatePath("/home");
+    revalidatePath(`/photos/year/${year.id}`);
+
     return NextResponse.json({ ok: true, year });
   } catch (error) {
     console.error("[API /api/years PATCH Error]", error);

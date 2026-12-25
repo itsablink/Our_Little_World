@@ -1,17 +1,11 @@
 "use client";
 
 import { useState } from "react";
+import { useRouter } from "next/navigation";
 import { motion, AnimatePresence } from "framer-motion";
 import { X } from "lucide-react";
 import GlassButton from "./GlassButton";
-
-const CATEGORY_OPTIONS = [
-  { id: "birthdays", label: "Birthdays" },
-  { id: "college", label: "College" },
-  { id: "dates", label: "Dates" },
-  { id: "random-specials", label: "Random Special's" },
-  { id: "trips", label: "Trips" }
-];
+import seedEvents from "@/data/events.json";
 
 export default function NewAlbumModal({
   open,
@@ -19,11 +13,13 @@ export default function NewAlbumModal({
   onCreated,
   defaultYear = "",
   defaultCategoryId = "trips",
-  availableYears = []
+  availableYears = [],
+  categories = seedEvents
 }) {
+  const router = useRouter();
   const [name, setName] = useState("");
   const [year, setYear] = useState(defaultYear ? String(defaultYear) : "");
-  const [categoryId, setCategoryId] = useState(defaultCategoryId || "trips");
+  const [categoryId, setCategoryId] = useState(defaultCategoryId || categories[0]?.id || "trips");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
 
@@ -34,6 +30,7 @@ export default function NewAlbumModal({
     try {
       const res = await fetch("/api/drive/folders", {
         method: "POST",
+        cache: "no-store",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           name: name.trim(),
@@ -47,6 +44,7 @@ export default function NewAlbumModal({
       }
       setName("");
       if (onCreated) onCreated(data.event);
+      router.refresh();
       onClose();
     } catch (err) {
       setError(err.message || "Failed to create album");
@@ -105,7 +103,7 @@ export default function NewAlbumModal({
                   pattern="(19|20)\d{2}"
                   value={year}
                   onChange={(e) => setYear(e.target.value)}
-                  placeholder="2026"
+                  placeholder={String(new Date().getFullYear())}
                   required
                   className="w-full rounded-2xl bg-white/70 border border-white px-4 py-2.5 text-sm text-inkrose placeholder:text-inkrose/40 focus:bg-white/95 outline-none"
                 />
@@ -125,7 +123,7 @@ export default function NewAlbumModal({
                   onChange={(e) => setCategoryId(e.target.value)}
                   className="w-full rounded-2xl bg-white/70 border border-white px-4 py-2.5 text-sm text-inkrose focus:bg-white/95 outline-none"
                 >
-                  {CATEGORY_OPTIONS.map((opt) => (
+                  {categories.map((opt) => (
                     <option key={opt.id} value={opt.id}>
                       {opt.label}
                     </option>

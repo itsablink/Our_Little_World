@@ -1,8 +1,12 @@
 import { NextResponse } from "next/server";
+import { revalidatePath } from "next/cache";
 import { requireAuth } from "@/lib/session";
 import { listEvents, createEvent, updateEventMetadata } from "@/lib/db/eventService";
 import { ensureYearExists } from "@/lib/db/yearService";
 import { buildCategoriesFromEvents } from "@/lib/photoIndex";
+
+export const dynamic = "force-dynamic";
+export const revalidate = 0;
 
 // Note: No DELETE handler by design (No Delete Policy).
 
@@ -39,6 +43,11 @@ export async function POST(request) {
     });
     if (event.year) {
       await ensureYearExists(event.year);
+      revalidatePath(`/photos/year/${event.year}`);
+    }
+    revalidatePath("/home");
+    if (event.categoryId) {
+      revalidatePath(`/photos/category/${event.categoryId}`);
     }
     return NextResponse.json({ ok: true, event });
   } catch (error) {
@@ -64,6 +73,11 @@ export async function PATCH(request) {
     });
     if (event.year) {
       await ensureYearExists(event.year);
+      revalidatePath(`/photos/year/${event.year}`);
+    }
+    revalidatePath("/home");
+    if (event.categoryId) {
+      revalidatePath(`/photos/category/${event.categoryId}`);
     }
     return NextResponse.json({ ok: true, event });
   } catch (error) {

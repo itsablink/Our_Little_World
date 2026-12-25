@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { useRouter } from "next/navigation";
 import { Plus, Upload } from "lucide-react";
 import CategoryEventTree from "./CategoryEventTree";
 import GlassButton from "./GlassButton";
@@ -8,6 +9,7 @@ import NewAlbumModal from "./NewAlbumModal";
 import UploadMediaModal from "./UploadMediaModal";
 
 export default function CategoryPhotosClient({ initialCategory, years }) {
+  const router = useRouter();
   const [category, setCategory] = useState(initialCategory);
   const [newAlbumOpen, setNewAlbumOpen] = useState(false);
   const [uploadTarget, setUploadTarget] = useState(null);
@@ -31,6 +33,7 @@ export default function CategoryPhotosClient({ initialCategory, years }) {
   async function handleAssignYear(eventId, yearVal) {
     const res = await fetch("/api/events", {
       method: "PATCH",
+      cache: "no-store",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ id: eventId, year: yearVal })
     });
@@ -56,6 +59,7 @@ export default function CategoryPhotosClient({ initialCategory, years }) {
       ...prev,
       events: updateItems(prev.events)
     }));
+    router.refresh();
   }
 
   return (

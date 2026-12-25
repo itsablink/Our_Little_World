@@ -14,6 +14,7 @@ import { listYears } from "@/lib/db/yearService";
 import { listEvents } from "@/lib/db/eventService";
 
 export const dynamic = "force-dynamic";
+export const revalidate = 0;
 
 export default async function HomePage() {
   let years = seedAlbums;

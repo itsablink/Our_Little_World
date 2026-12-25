@@ -1,6 +1,8 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { motion, AnimatePresence } from "framer-motion";
 import { Check, Plus, X } from "lucide-react";
 import YearCard from "./YearCard";
@@ -8,9 +10,30 @@ import GlassButton from "./GlassButton";
 import { toDriveDirectImageUrl } from "@/lib/yearParser";
 
 export default function YearChaptersSection({ initialYears, yearIndex }) {
+  const router = useRouter();
   const [years, setYears] = useState(initialYears || []);
   const [editingYear, setEditingYear] = useState(null);
   const [addingYear, setAddingYear] = useState(false);
+
+  // Keep synced with server props and always fetch fresh no-store list on mount
+  useEffect(() => {
+    setYears(initialYears || []);
+  }, [initialYears]);
+
+  useEffect(() => {
+    let active = true;
+    fetch("/api/years", { cache: "no-store" })
+      .then((res) => res.json())
+      .then((data) => {
+        if (active && data?.ok && Array.isArray(data.years)) {
+          setYears(data.years);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
 
   // Edit modal state
   const [editLabel, setEditLabel] = useState("");
@@ -30,6 +53,7 @@ export default function YearChaptersSection({ initialYears, yearIndex }) {
   const [newBgImage, setNewBgImage] = useState("");
   const [newSaving, setNewSaving] = useState(false);
   const [newError, setNewError] = useState("");
+  const [existingYearUrl, setExistingYearUrl] = useState("");
 
   async function openEditModal(album) {
     setEditingYear(album);
@@ -64,6 +88,7 @@ export default function YearChaptersSection({ initialYears, yearIndex }) {
     setNewSubtitle("");
     setNewBgImage("");
     setNewError("");
+    setExistingYearUrl("");
   }
 
   async function handleSaveEdit(e) {
@@ -74,6 +99,7 @@ export default function YearChaptersSection({ initialYears, yearIndex }) {
     try {
       const res = await fetch("/api/years", {
         method: "PATCH",
+        cache: "no-store",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           id: editingYear.id,
@@ -88,6 +114,7 @@ export default function YearChaptersSection({ initialYears, yearIndex }) {
       }
       setYears((prev) => prev.map((y) => (y.id === editingYear.id ? data.year : y)));
       setEditingYear(null);
+      router.refresh();
     } catch (err) {
       setEditError(err.message || "Failed to save changes");
     } finally {
@@ -99,9 +126,11 @@ export default function YearChaptersSection({ initialYears, yearIndex }) {
     e.preventDefault();
     setNewSaving(true);
     setNewError("");
+    setExistingYearUrl("");
     try {
       const res = await fetch("/api/years", {
         method: "POST",
+        cache: "no-store",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           year: newYearVal.trim(),
@@ -112,12 +141,18 @@ export default function YearChaptersSection({ initialYears, yearIndex }) {
       });
       const data = await res.json();
       if (!res.ok || !data.ok) {
+        if (data.exists && data.url) {
+          setExistingYearUrl(data.url);
+        }
         throw new Error(data.error || "Failed to create year");
       }
       setYears((prev) =>
-        [...prev, data.year].sort((a, b) => Number(a.sortOrder || a.id) - Number(b.sortOrder || b.id))
+        [...prev.filter((y) => y.id !== data.year.id), data.year].sort(
+          (a, b) => Number(a.sortOrder || a.id) - Number(b.sortOrder || b.id)
+        )
       );
       setAddingYear(false);
+      router.refresh();
     } catch (err) {
       setNewError(err.message || "Failed to create year");
     } finally {
@@ -390,9 +425,18 @@ export default function YearChaptersSection({ initialYears, yearIndex }) {
                 </div>
 
                 {newError && (
-                  <p className="text-xs text-wine bg-blush/50 border border-rose/20 rounded-xl px-3 py-2">
-                    {newError}
-                  </p>
+                  <div className="text-xs text-wine bg-blush/50 border border-rose/20 rounded-xl px-3 py-2 flex flex-col gap-1.5">
+                    <span>{newError}</span>
+                    {existingYearUrl && (
+                      <Link
+                        href={existingYearUrl}
+                        onClick={() => setAddingYear(false)}
+                        className="text-rose font-semibold underline"
+                      >
+                        Open {newYearVal.trim()} chapter →
+                      </Link>
+                    )}
+                  </div>
                 )}
 
                 <div className="flex justify-end gap-3 mt-2">

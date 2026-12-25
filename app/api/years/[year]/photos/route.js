@@ -5,6 +5,9 @@ import { listEvents } from "@/lib/db/eventService";
 import { buildCategoriesFromEvents, buildYearIndex } from "@/lib/photoIndex";
 import seedEvents from "@/data/events.json";
 
+export const dynamic = "force-dynamic";
+export const revalidate = 0;
+
 // Note: No DELETE handler by design (No Delete Policy).
 
 export async function GET(request, { params }) {

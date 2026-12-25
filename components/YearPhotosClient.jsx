@@ -5,22 +5,16 @@ import { Plus, Upload } from "lucide-react";
 import GlassButton from "./GlassButton";
 import NewAlbumModal from "./NewAlbumModal";
 import UploadMediaModal from "./UploadMediaModal";
+import seedEvents from "@/data/events.json";
 
-const CATEGORY_META = {
-  trips: { label: "Trips", emoji: "✈️" },
-  birthdays: { label: "Birthdays", emoji: "🎂" },
-  college: { label: "College", emoji: "🎓" },
-  dates: { label: "Dates", emoji: "🌷" },
-  "random-specials": { label: "Random Special's", emoji: "✨" }
-};
-
-export default function YearPhotosClient({ year, initialItems, years }) {
+export default function YearPhotosClient({ year, initialItems, years, categories = seedEvents }) {
   const [items, setItems] = useState(initialItems || []);
   const [newAlbumOpen, setNewAlbumOpen] = useState(false);
   const [uploadTarget, setUploadTarget] = useState(null);
 
   function handleAlbumCreated(newEvent) {
-    const meta = CATEGORY_META[newEvent.categoryId] || { label: newEvent.categoryId, emoji: "📸" };
+    const cat = categories.find((c) => c.id === newEvent.categoryId);
+    const meta = cat ? { label: cat.label, emoji: cat.emoji } : { label: newEvent.categoryId, emoji: "📸" };
     setItems((prev) => [
       ...prev,
       {
@@ -127,6 +121,7 @@ export default function YearPhotosClient({ year, initialItems, years }) {
         onCreated={handleAlbumCreated}
         defaultYear={year}
         availableYears={years}
+        categories={categories}
       />
 
       <UploadMediaModal

@@ -11,6 +11,7 @@ import { listEvents } from "@/lib/db/eventService";
 import { listYears } from "@/lib/db/yearService";
 
 export const dynamic = "force-dynamic";
+export const revalidate = 0;
 
 export default async function CategoryPage({ params }) {
   let categories = seedEvents;

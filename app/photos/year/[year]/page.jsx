@@ -11,6 +11,7 @@ import { listEvents } from "@/lib/db/eventService";
 import { listYears } from "@/lib/db/yearService";
 
 export const dynamic = "force-dynamic";
+export const revalidate = 0;
 
 export default async function YearPage({ params }) {
   const year = Number(params.year);
@@ -44,7 +45,7 @@ export default async function YearPage({ params }) {
       <h1 className="font-display italic text-3xl text-wine mb-2 relative z-10">{year}</h1>
       <p className="text-inkrose/60 text-sm mb-8 relative z-10">Everything from this year, across every category.</p>
 
-      <YearPhotosClient year={year} initialItems={items} years={years} />
+      <YearPhotosClient year={year} initialItems={items} years={years} categories={categories} />
 
       <Link href="/home#timeline" className="text-xs text-inkrose/50 uppercase tracking-widest mt-10 hover:text-inkrose relative z-10">
         ← Back to Photos
