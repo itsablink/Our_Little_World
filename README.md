@@ -1,141 +1,230 @@
 # Our Little World 💌
 
-A private memory world + relationship quiz gate. Login → 3-question memory
-check → the main site (years, events, a leveled quiz game).
+A private, dynamic memory world and relationship quiz gate built with **Next.js 14 (App Router)**, **Neon PostgreSQL**, **Google Drive API**, and **Vercel Blob** — styled in a pink · cream · lavender glassmorphic theme.
 
-## What's already built
+---
 
-- Login screen (glass card, floating pixel hearts, animated background, idle cat illustration)
-- Server-side session, gated with your real ID/password from env vars
-- 3-question memory gate, randomly picked from the full question bank
-- **Photos** — real Google Drive links wired in for all 5 categories (Trips,
-  Birthdays, College, Dates, Random Special's) and all their nested
-  events/sub-folders. Year Wise (2023–2026) is *derived* from that same data
-  — nothing is duplicated. Clicking any event opens its actual Drive folder.
-- **Quiz** — 5 levels × 10 questions each (50 total), 5 randomly picked per level
-  per attempt, independently shuffled, nothing removed between attempts
-- **Diary** — create, edit, and delete entries (date, heading, body — all
-  required), delete asks for confirmation first, shown newest-first, starts
-  completely empty
-- **Letters** — Handwritten Letters links out to your real Drive Letters
-  folder (scales automatically as you add more — nothing assumes there's
-  only one letter); Messages lets you save curated "message memories" by
-  uploading screenshots (title required, date/author optional), viewed in a
-  lightbox with prev/next
-- **Today in Our Story** — homepage feature that randomly surfaces literally
-  anything: a photo/event folder, a diary entry, a letter, or a message
-  memory — every source has equal odds, nothing is hardcoded or prioritized
-- A persistent nav (📸 Photos · 🎮 Quiz · 📖 Diary · 💌 Letters) on every page
-- The homepage closes with your anniversary message, and "Scroll down" is a
-  pure in-page anchor (never leaves the site)
-- Everything styled in the pink · cream · lavender glass palette
+## High-Level Architecture
 
-## How Photos + Year Wise work together
+```mermaid
+flowchart LR
+  User["Browser / Phone"] --> MW["middleware.js<br/>(Session + Gate Cookie)"]
+  MW -->|/login| Login["/login"]
+  MW -->|/challenge| Gate["/challenge<br/>(3-question gate)"]
+  MW -->|/home, /photos, /quiz, /diary, /letters| Pages["Protected App Pages"]
 
-`data/events.json` is the single source of truth: a tree of categories →
-(optional nested groups, like "Neha's bday") → dated leaf events, each with
-its own Drive link. `lib/photoIndex.js` walks that same tree two ways:
+  Pages --> API["Next.js API Routes<br/>(/api/** + requireAuth)"]
+  API --> Neon["Neon PostgreSQL<br/>(Metadata, Quiz, Diary,<br/>Messages, Year Chapters)"]
+  API --> Drive["Google Drive API<br/>(Service Account:<br/>Photos, Videos, Letters, Folders)"]
+  API --> Blob["Vercel Blob<br/>(Message screenshots)"]
 
-- **Category view** (`/photos/category/[id]`) — shows the tree as-is
-- **Year Wise view** (`/photos/year/[year]`) — regroups the exact same leaf
-  events by year instead of by category
+  Seed["data/*.json<br/>(Initial seed files)"] -.->|Auto-seeds empty tables| Neon
+```
 
-Nothing is stored twice. Adding a new event is one entry in `events.json`
-and it shows up correctly in both views automatically.
+### Strict Media Safety Policy (No Delete)
+* **Allowed on media (photos, videos, albums, letters, year covers):** Upload, create, and edit metadata/labels/year-mapping.
+* **Strictly disallowed:** Deleting photos, videos, albums, letters, or Drive folders. There are **no `DELETE` endpoints** and **no delete UI buttons** for media anywhere in the app.
+* **Exception:** Diary entries and curated Message memories support delete with a confirmation dialog (`ConfirmDialog.jsx`).
 
-## How Diary and Messages save data
+---
 
-Same reasoning as before: Vercel's serverless functions have no writable,
-persistent filesystem, so nothing can be saved to a JSON file on the server
-at runtime. Both Diary entries and Message-memory screenshots are saved in
-the browser's `localStorage` — `lib/diaryStore.js` and `lib/messageStore.js`
-isolate that logic so either can be swapped for a real database later
-without touching any UI component.
+## Complete Folder Structure
 
-**Worth knowing about Messages specifically:** screenshots are stored as
-base64 text inside localStorage, which typically caps around 5–10MB per
-browser. That's plenty for a curated handful of meaningful screenshots (which
-is what this section is for), but if you ever want to store dozens of
-high-resolution images, that's the point to swap in real file storage
-(Vercel Blob, S3, Cloudinary, etc.) — again, only `messageStore.js` would
-need to change.
+```text
+.
+├── .env.example                 # Required environment variable names (no secrets)
+├── .env.local                   # Local secrets (gitignored — NEVER commit)
+├── middleware.js                # Protects all non-API routes via session + gate cookies
+├── package.json                 # Next 14, React 18, @neondatabase/serverless, @vercel/blob, googleapis
+│
+├── app/
+│   ├── layout.jsx               # Root layout wrapped with TabAuthGuard
+│   ├── page.jsx                 # Entry redirect (/login → /challenge → /home)
+│   ├── globals.css              # Pink · cream · lavender glass theme styles
+│   ├── login/page.jsx           # Login screen (glass card, pixel hearts, cat illustration)
+│   ├── challenge/page.jsx       # 3-question memory gate
+│   ├── home/page.jsx            # Main hub: Categories, Year Chapters, Today in Our Story
+│   ├── quiz/page.jsx            # 5+ level quiz game + Manage Quiz tab
+│   ├── diary/page.jsx           # Diary CRUD (newest-first, Neon DB)
+│   ├── letters/page.jsx         # Handwritten Letters (Drive) + Messages (Blob/DB)
+│   ├── photos/
+│   │   ├── category/[id]/page.jsx   # Category view (e.g. Trips, Birthdays, Dates)
+│   │   └── year/[year]/page.jsx     # Year Wise view (e.g. 2023, 2024, 2025, 2026, 2027)
+│   └── api/
+│       ├── auth/                # POST login, gate, logout
+│       ├── diary/route.js       # GET, POST, PUT, DELETE (auth-protected)
+│       ├── messages/            # GET, POST, PUT, DELETE + /upload (auth-protected)
+│       ├── drive/               # NO DELETE endpoints
+│       │   ├── files/route.js       # GET: list files in validated Drive folder
+│       │   ├── folders/route.js     # POST: create `<Name> (<Year>)` folder in Drive + DB
+│       │   ├── upload/route.js      # POST: upload photo/video/letter to Drive
+│       │   └── metadata/route.js    # PATCH: update display metadata in DB
+│       ├── years/route.js       # GET, POST, PATCH year chapters & covers (NO DELETE)
+│       ├── events/route.js      # GET, POST, PATCH albums/events & year mapping (NO DELETE)
+│       ├── letters/route.js     # GET, POST, PATCH handwritten letters metadata (NO DELETE)
+│       └── quiz/route.js        # GET, POST, PATCH levels & questions
+│
+├── components/
+│   ├── LoginCard.jsx            # Login form + sets olw_tab_auth
+│   ├── ChallengeFlow.jsx        # 3-question gate flow
+│   ├── TabAuthGuard.jsx         # Per-tab sessionStorage guard
+│   ├── SiteNav.jsx              # Persistent nav (Photos · Quiz · Diary · Letters)
+│   ├── LogoutLink.jsx           # Logout button
+│   ├── YearCard.jsx             # Year chapter card + Edit Cover (year-only photo picker)
+│   ├── EventCard.jsx            # Category card on /home
+│   ├── CategoryEventTree.jsx    # Nested category/event tree + Upload Photo/Video modal
+│   ├── TodayInOurStory.jsx      # Random uniform pick across events, diary, letters, messages
+│   ├── QuizGame.jsx             # Play mode + Manage Quiz (add/rename levels, CRUD questions)
+│   ├── QuestionCard.jsx         # Single quiz question UI
+│   ├── Diary*.jsx               # DiarySection, DiaryEntryCard, DiaryEntryForm, DiaryEntryView
+│   ├── LettersSection.jsx       # Handwritten Letters + Messages tabs
+│   ├── LetterCard.jsx / LetterViewer.jsx   # Letter cards + lightbox viewer (prev/next)
+│   ├── MessageMemoryCard.jsx / MessageUpload.jsx / MessageViewer.jsx
+│   ├── ConfirmDialog.jsx        # Confirmation modal
+│   ├── GlassButton.jsx / FloatingHearts.jsx / MotionBackground.jsx / CatIllustration.jsx
+│
+├── data/                        # Static seed files (used once to populate empty Neon tables)
+│   ├── albums.json              # Seeded year chapters (2023–2026)
+│   ├── events.json              # Seeded 5 categories & Drive event tree
+│   ├── questions.json           # Seeded 50 quiz questions (5 levels × 10)
+│   ├── letters.json             # Seeded handwritten letters (empty by default)
+│   ├── diary.json               # Fallback/seed diary entries
+│   └── driveRoot.json           # Root Google Drive folder URLs (root, photos, letters)
+│
+├── lib/
+│   ├── session.js               # Cookie helpers + requireAuth() API guard
+│   ├── db.js                    # Neon PostgreSQL connection pool
+│   ├── driveClient.js           # Google Drive Service Account SDK client (server-only)
+│   ├── yearParser.js            # extractYearFromName() regex helper for `(YYYY)` folders
+│   ├── photoIndex.js            # Pure tree helpers: category view ↔ year-wise view
+│   ├── questionBank.js          # Quiz sampling & shuffling helpers
+│   ├── checkAnswer.js           # Answer validation helper
+│   ├── diaryStore.js            # Client fetch wrapper for /api/diary
+│   ├── messageStore.js          # Client fetch wrapper for /api/messages
+│   └── db/
+│       ├── diaryService.js      # Neon table: diary entries
+│       ├── messageService.js    # Neon table: message memories
+│       ├── yearService.js       # Neon table: year_chapters
+│       ├── eventService.js      # Neon table: event_entries
+│       ├── letterService.js     # Neon table: handwritten_letters
+│       └── quizService.js       # Neon tables: quiz_levels & quiz_questions
+│
+└── public/
+    └── cat.webp                 # Idle cat illustration
+```
 
-Both localStorage stores are per-browser: clearing site data or switching
-browsers/devices loses what's saved there.
+---
 
-## What's still placeholder — fill these in later
+## How Data Is Collected & Segmented into Year Books
 
-1. **Individual handwritten letters** — `data/letters.json` is empty by
-   default, so the Letters page just links out to your real Drive folder.
-   If you ever want individual letters to render as their own clickable
-   cards with a lightbox viewer (nicer than just linking the whole folder),
-   add entries like:
-   ```json
-   { "id": "letter-001", "title": "Our First Letter", "date": "2024-02-14",
-     "imageUrl": "https://...", "description": "optional" }
-   ```
-2. **Diary** — nothing to configure; the "+ Write your first entry" button
-   on `/diary` handles everything, including edit and delete.
-3. **Messages** — nothing to configure; use "+ Save a Memory" on the
-   Messages tab in `/letters` to upload screenshots.
-4. **Your credentials** are already set in `.env.local` (not committed to
-   git): ID `Dudee>`, password `28082022`. Change them there any time.
+### 1. Google Drive Naming Pattern
+Your Drive follows a two-level structure under `OUR LITTLE WORLD > PHOTOS`:
 
-## Run it locally
+```text
+OUR LITTLE WORLD/
+├── PHOTOS/                         # GOOGLE_DRIVE_ROOT_FOLDER_ID
+│   ├── Birthdays/
+│   │   └── Neha's bday/
+│   │       └── Finally Legal Now (2023)
+│   ├── College/
+│   ├── Dates/
+│   │   ├── 2nd year anni (2024)
+│   │   ├── Book Fest (2023)
+│   │   ├── Christmas - Dec (2025)
+│   │   ├── Christmas (2024)
+│   │   └── In the memories of...   # Undated → manually assignable in UI
+│   ├── Random Special's/
+│   └── Trips/
+│       └── College Trip (2024)
+└── LETTERS/                        # GOOGLE_DRIVE_LETTERS_FOLDER_ID
+```
+
+### 2. Single Source of Truth → Two Views
+Every album/event is stored **once** in `event_entries` (seeded from `data/events.json`) and rendered two ways via `lib/photoIndex.js`:
+
+```mermaid
+flowchart TD
+  Form["+ New Album / Event Modal<br/>Separate fields: Name + Year + Category"] --> API["POST /api/drive/folders"]
+  API -->|"Auto-formats as:<br/>'Name (YYYY)'"| Drive["Google Drive Folder<br/>Created inside Category"]
+  API --> DB["Neon: event_entries<br/>(label, year, category_id, drive_url)"]
+
+  Existing["Existing Drive Folders<br/>e.g. 'Book Fest (2023)'"] --> Parser["lib/yearParser.js<br/>regex: /\\(((?:19|20)\\d{2})\\)/"]
+  Parser --> DB
+
+  DB --> CatView["Category View<br/>/photos/category/[id]<br/>Shows tree by Category"]
+  DB --> YearView["Year Wise View<br/>/photos/year/[year]<br/>Regroups same events by Year"]
+```
+
+* **Automatic `(YYYY)` parsing:** `extractYearFromName(folderName)` reads the 4-digit year in parentheses (e.g., `Magnolia (2024)` → `2024`).
+* **Separate Name + Year inputs:** When creating a new album from the UI, users type the **Name** and choose/enter the **Year** separately. The backend automatically saves the Drive folder as `<Name> (<Year>)` so Drive stays consistent.
+* **Undated folders:** Folders without `(YYYY)` (like `In the memories of...`) are never dropped — they can be manually mapped to a year in the UI (`PATCH /api/events`).
+
+### 3. Year Chapters (`Every year, another chapter`)
+* Stored in Neon table `year_chapters` (auto-seeded from `data/albums.json` with `2023`, `2024`, `2025`, `2026`).
+* **Adding a new year:** Click **+ Add New Year** on `/home` to create chapters like `2027` with a custom subtitle.
+* **Editing a year cover:** Every year card (including `2023`–`2026`) has an **Edit Cover** modal that loads **only photos from events mapped to that specific year** (no device file upload on cover edits). Selected Drive file IDs render via `https://lh3.googleusercontent.com/d/<fileId>`.
+
+---
+
+## Neon PostgreSQL Tables
+
+| Table | Purpose | Seeded From | Delete Allowed? |
+| :--- | :--- | :--- | :--- |
+| `year_chapters` | Year cards (`2023`–`2026`+), tagline, cover image | `data/albums.json` | No |
+| `event_entries` | Albums/events with category, optional group, year, Drive URL | `data/events.json` | No |
+| `handwritten_letters` | Individual letter cards + lightbox metadata | `data/letters.json` | No |
+| `quiz_levels` | Quiz level numbers and editable names | Default Levels 1–5 | No |
+| `quiz_questions` | Questions, options (JSONB), answer, level mapping, responses | `data/questions.json` | No |
+| `diary_entries` | Personal diary entries (newest-first) | `data/diary.json` | Yes (with confirm) |
+| `message_memories` | Curated screenshot memories | — | Yes (with confirm) |
+
+---
+
+## Authentication & Security Flow
+
+1. **Login (`/login`):** Validates `LOGIN_ID` and `LOGIN_PASSWORD` from env vars → sets `olw_session` HTTP-only cookie + `sessionStorage["olw_tab_auth"]`.
+2. **Memory Gate (`/challenge`):** 3 random questions from the question bank → sets `olw_gate` HTTP-only cookie.
+3. **Page Protection:** `middleware.js` validates both cookies on every protected route; `TabAuthGuard.jsx` forces re-login on new tabs.
+4. **API Protection:** Every route under `/api/**` (except `/api/auth/*`) calls `requireAuth()` from `lib/session.js` and returns `401` if unauthenticated.
+5. **Privacy Note:** Keep this GitHub repo **private**. Google Drive folder links that use "anyone with the link" should never be posted publicly.
+
+---
+
+## Environment Variables
+
+Set these in **`.env.local`** for local development and in **Vercel → Settings → Environment Variables** for production:
+
+```env
+# Auth
+LOGIN_ID="your-login-id"
+LOGIN_PASSWORD="your-login-password"
+SESSION_SECRET="a-long-random-secret-string"
+
+# Neon PostgreSQL
+DATABASE_URL="postgres://..."
+
+# Google Drive Service Account (server-side only — NEVER expose to client)
+GOOGLE_SERVICE_ACCOUNT_EMAIL="your-service-account@your-project.iam.gserviceaccount.com"
+GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY="-----BEGIN PRIVATE KEY-----\n...\n-----END PRIVATE KEY-----\n"
+GOOGLE_DRIVE_ROOT_FOLDER_ID="1pUqL7Eyz8RcL4KLyfUGz6aIvtp9I9JqE"
+GOOGLE_DRIVE_LETTERS_FOLDER_ID="1hwWAA9cjyqajmdYNz8tiSQg21-HgDAP9"
+```
+
+### One-Time Google Drive Setup
+1. In **Google Cloud Console**, enable the **Google Drive API**.
+2. Go to **IAM & Admin → Service Accounts** → create a service account → **Keys → Add Key → JSON**.
+3. Copy `client_email` → `GOOGLE_SERVICE_ACCOUNT_EMAIL`, and `private_key` (keeping `\n` escapes) → `GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY`.
+4. Share both Drive folders (`PHOTOS` and `LETTERS`) with the `client_email` as **Editor**.
+5. Add all 4 `GOOGLE_*` variables in Vercel and click **Redeploy**.
+
+---
+
+## Local Development & Deployment
 
 ```bash
 npm install
-npm run dev
+npm run dev      # http://localhost:3000 (auto-redirects to /login)
+npm run build    # Verify production build before pushing
 ```
 
-Open http://localhost:3000 — it'll redirect you to `/login` automatically.
-
-## Deploy to Vercel
-
-1. Push this folder to a **private** GitHub repo (don't make it public — the
-   quiz answers and album links live in the repo).
-2. Go to vercel.com → New Project → import that repo.
-3. Before the first deploy, add environment variables in the Vercel project
-   settings (Settings → Environment Variables):
-   - `LOGIN_ID` = `Dudee>`
-   - `LOGIN_PASSWORD` = `28082022`
-   - `SESSION_SECRET` = any long random string (this signs the session
-     cookie — pick something only you know)
-4. Deploy. You'll get a `your-project.vercel.app` URL.
-5. Later: Vercel → Settings → Domains, to attach a custom domain.
-
-## Notes on privacy
-
-- The site itself is behind your login + the 3-question gate.
-- Google Photos album links are "anyone with the link" — the doc's own
-  security model flags this: **don't post those links anywhere public**,
-  since the website is private but an individual album link isn't.
-- Keep the GitHub repo private, since `data/*.json` will eventually contain
-  your real answers and album links.
-
-## Folder structure
-
-```
-app/
-  login/                    → login page
-  challenge/                → 3-question gate
-  home/                     → main memory world (Photos, Today in Our Story, CTAs)
-  quiz/                     → 5-level quiz game
-  diary/                    → diary section
-  letters/                  → handwritten letters + message memories
-  photos/category/[id]/     → one category's nested events, real Drive links
-  photos/year/[year]/       → same events, regrouped by year
-  api/auth/                 → login / gate / logout routes
-components/      → all UI pieces (Diary*, Letter*, Message*, Year/EventCard, etc.)
-data/            → albums.json, events.json (the real Drive tree), questions.json,
-                   diary.json, letters.json, driveRoot.json  ← edit these
-lib/             → session, answer-checking, question-bank, photo-index,
-                   diary-storage, and message-storage helpers
-```
-
-## Next up (not built yet, per the original roadmap)
-
-- Phase 6: extra visual polish pass (more GIF/pixel-art flourishes)
-- Phase 7: real content once you send it over
-- A tiny admin view instead of hand-editing the JSON files (optional —
-  the JSON files work fine on their own for a project this size)
+Push changes to the private GitHub repo (`itsablink/Our_Little_World`) — Vercel deploys automatically on every push to `main`.
