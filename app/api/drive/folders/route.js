@@ -6,10 +6,11 @@ import {
   getCategoryDriveFolderId,
   getRootFolderId,
   createDriveFolder,
+  renameDriveFolder,
   extractDriveErrorMessage
 } from "@/lib/driveClient";
 import { formatFolderNameWithYear } from "@/lib/yearParser";
-import { createEvent } from "@/lib/db/eventService";
+import { createEvent, getEventById, updateEventMetadata } from "@/lib/db/eventService";
 import { ensureYearExists } from "@/lib/db/yearService";
 
 // Note: No DELETE handler by design (No Delete Policy).
@@ -87,6 +88,69 @@ export async function POST(request) {
     });
   } catch (error) {
     console.error("[API /api/drive/folders POST Error]", error);
+    return NextResponse.json(
+      { ok: false, error: extractDriveErrorMessage(error) },
+      { status: 500 }
+    );
+  }
+}
+
+export async function PATCH(request) {
+  const authError = requireAuth(request);
+  if (authError) return authError;
+
+  try {
+    const body = await request.json();
+    const { eventId, driveFolderId, newName, year } = body;
+
+    if (!eventId) {
+      return NextResponse.json({ ok: false, error: "eventId is required" }, { status: 400 });
+    }
+    if (!newName || !String(newName).trim()) {
+      return NextResponse.json({ ok: false, error: "newName is required" }, { status: 400 });
+    }
+    if (year !== undefined && year !== null && year !== "" && !/^(19|20)\d{2}$/.test(String(year).trim())) {
+      return NextResponse.json({ ok: false, error: "Year must be a valid 4-digit year" }, { status: 400 });
+    }
+
+    const existing = await getEventById(eventId);
+    if (!existing) {
+      return NextResponse.json({ ok: false, error: `Event ${eventId} not found.` }, { status: 404 });
+    }
+
+    const nextYear = year !== undefined && year !== null && year !== "" ? Number(year) : existing.year;
+    const formattedName = formatFolderNameWithYear(newName, nextYear);
+    const targetFolderId = driveFolderId || existing.driveFolderId;
+
+    let renamedFolder = null;
+    if (targetFolderId && isDriveConfigured()) {
+      renamedFolder = await renameDriveFolder({
+        driveFolderId: targetFolderId,
+        name: formattedName
+      });
+    }
+
+    if (nextYear) {
+      await ensureYearExists(nextYear);
+    }
+
+    const updatedEvent = await updateEventMetadata(eventId, {
+      label: String(newName).trim(),
+      year: nextYear
+    });
+
+    revalidatePath("/home");
+    if (existing.year) revalidatePath(`/photos/year/${existing.year}`);
+    if (nextYear) revalidatePath(`/photos/year/${nextYear}`);
+    if (updatedEvent.categoryId) revalidatePath(`/photos/category/${updatedEvent.categoryId}`);
+
+    return NextResponse.json({
+      ok: true,
+      event: updatedEvent,
+      folder: renamedFolder
+    });
+  } catch (error) {
+    console.error("[API /api/drive/folders PATCH Error]", error);
     return NextResponse.json(
       { ok: false, error: extractDriveErrorMessage(error) },
       { status: 500 }

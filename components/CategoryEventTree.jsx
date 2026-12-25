@@ -2,17 +2,19 @@
 
 import { useState } from "react";
 import { motion } from "framer-motion";
-import { Upload } from "lucide-react";
+import { Pencil, Trash2, Upload } from "lucide-react";
 
 // Renders one level of a category's event tree. Groups (items with their own
 // `events`) render as a labeled cluster; leaves render as a card with Drive link,
-// Upload Photo/Video button, and an inline "Assign Year" dropdown if undated.
+// Upload Photo/Video, Rename, Trash (move to Drive Trash), and inline "Assign Year".
 export default function CategoryEventTree({
   items,
   depth = 0,
   availableYears = [],
   onAssignYear,
-  onUploadClick
+  onUploadClick,
+  onRenameClick,
+  onTrashClick
 }) {
   const [savingId, setSavingId] = useState(null);
 
@@ -44,6 +46,8 @@ export default function CategoryEventTree({
               availableYears={availableYears}
               onAssignYear={onAssignYear}
               onUploadClick={onUploadClick}
+              onRenameClick={onRenameClick}
+              onTrashClick={onTrashClick}
             />
           </div>
         ) : (
@@ -75,7 +79,7 @@ export default function CategoryEventTree({
                 )}
               </a>
 
-              <div className="flex items-center gap-2 shrink-0">
+              <div className="flex items-center gap-1.5 shrink-0">
                 {onUploadClick && item.driveFolderId && (
                   <button
                     type="button"
@@ -87,11 +91,33 @@ export default function CategoryEventTree({
                     <span>Upload</span>
                   </button>
                 )}
+                {onRenameClick && item.id && (
+                  <button
+                    type="button"
+                    onClick={() => onRenameClick(item)}
+                    className="p-1.5 rounded-full bg-white/60 hover:bg-white text-wine/75 hover:text-wine transition-colors"
+                    title="Rename album"
+                    aria-label={`Rename ${item.label}`}
+                  >
+                    <Pencil size={12} />
+                  </button>
+                )}
+                {onTrashClick && item.id && (
+                  <button
+                    type="button"
+                    onClick={() => onTrashClick(item)}
+                    className="p-1.5 rounded-full bg-white/60 hover:bg-white text-inkrose/55 hover:text-rose transition-colors"
+                    title="Move album to Drive Trash"
+                    aria-label={`Move ${item.label} to Drive Trash`}
+                  >
+                    <Trash2 size={12} />
+                  </button>
+                )}
                 <a
                   href={item.driveUrl}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="text-rose text-xs font-semibold uppercase tracking-wide"
+                  className="text-rose text-xs font-semibold uppercase tracking-wide ml-0.5"
                 >
                   Open →
                 </a>

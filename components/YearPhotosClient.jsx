@@ -1,16 +1,22 @@
 "use client";
 
 import { useState } from "react";
-import { Plus, Upload } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { Pencil, Plus, Trash2, Upload } from "lucide-react";
 import GlassButton from "./GlassButton";
 import NewAlbumModal from "./NewAlbumModal";
 import UploadMediaModal from "./UploadMediaModal";
+import RenameAlbumModal from "./RenameAlbumModal";
+import ConfirmDialog from "./ConfirmDialog";
 import seedEvents from "@/data/events.json";
 
 export default function YearPhotosClient({ year, initialItems, years, categories = seedEvents }) {
+  const router = useRouter();
   const [items, setItems] = useState(initialItems || []);
   const [newAlbumOpen, setNewAlbumOpen] = useState(false);
   const [uploadTarget, setUploadTarget] = useState(null);
+  const [renamingAlbum, setRenamingAlbum] = useState(null);
+  const [trashingAlbum, setTrashingAlbum] = useState(null);
 
   function handleAlbumCreated(newEvent) {
     const cat = categories.find((c) => c.id === newEvent.categoryId);
@@ -29,6 +35,44 @@ export default function YearPhotosClient({ year, initialItems, years, categories
         driveFolderId: newEvent.driveFolderId
       }
     ]);
+  }
+
+  function handleAlbumRenamed(updatedEvent) {
+    setItems((prev) => {
+      if (Number(updatedEvent.year) !== Number(year)) {
+        return prev.filter((item) => item.id !== updatedEvent.id);
+      }
+      return prev.map((item) =>
+        item.id === updatedEvent.id
+          ? { ...item, label: updatedEvent.label, year: updatedEvent.year }
+          : item
+      );
+    });
+  }
+
+  async function confirmTrashAlbum() {
+    if (!trashingAlbum) return;
+    try {
+      const res = await fetch("/api/drive/folders/trash", {
+        method: "POST",
+        cache: "no-store",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          eventId: trashingAlbum.id,
+          driveFolderId: trashingAlbum.driveFolderId
+        })
+      });
+      const data = await res.json();
+      if (!res.ok || !data.ok) {
+        throw new Error(data.error || "Failed to move album to Drive Trash");
+      }
+      setItems((prev) => prev.filter((item) => item.id !== trashingAlbum.id));
+      setTrashingAlbum(null);
+      router.refresh();
+    } catch (err) {
+      alert(err.message || "Failed to move album to Drive Trash");
+      setTrashingAlbum(null);
+    }
   }
 
   const byCategory = {};
@@ -81,7 +125,7 @@ export default function YearPhotosClient({ year, initialItems, years, categories
                     >
                       {[...item.path, item.label].join(" → ")}
                     </a>
-                    <div className="flex items-center gap-2 shrink-0">
+                    <div className="flex items-center gap-1.5 shrink-0">
                       {item.driveFolderId && (
                         <button
                           type="button"
@@ -98,11 +142,33 @@ export default function YearPhotosClient({ year, initialItems, years, categories
                           <span>Upload</span>
                         </button>
                       )}
+                      {item.id && (
+                        <button
+                          type="button"
+                          onClick={() => setRenamingAlbum(item)}
+                          className="p-1.5 rounded-full bg-white/60 hover:bg-white text-wine/75 hover:text-wine transition-colors"
+                          title="Rename album"
+                          aria-label={`Rename ${item.label}`}
+                        >
+                          <Pencil size={12} />
+                        </button>
+                      )}
+                      {item.id && (
+                        <button
+                          type="button"
+                          onClick={() => setTrashingAlbum(item)}
+                          className="p-1.5 rounded-full bg-white/60 hover:bg-white text-inkrose/55 hover:text-rose transition-colors"
+                          title="Move album to Drive Trash"
+                          aria-label={`Move ${item.label} to Drive Trash`}
+                        >
+                          <Trash2 size={12} />
+                        </button>
+                      )}
                       <a
                         href={item.driveUrl}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="text-rose text-xs font-semibold uppercase tracking-wide"
+                        className="text-rose text-xs font-semibold uppercase tracking-wide ml-0.5"
                       >
                         Open →
                       </a>
@@ -129,6 +195,22 @@ export default function YearPhotosClient({ year, initialItems, years, categories
         onClose={() => setUploadTarget(null)}
         targetFolderId={uploadTarget?.driveFolderId}
         folderLabel={uploadTarget?.label || String(year)}
+      />
+
+      <RenameAlbumModal
+        album={renamingAlbum}
+        onClose={() => setRenamingAlbum(null)}
+        onRenamed={handleAlbumRenamed}
+        availableYears={years}
+      />
+
+      <ConfirmDialog
+        open={Boolean(trashingAlbum)}
+        title={`Move "${trashingAlbum?.label || "album"}" to Google Drive Trash?`}
+        message="This moves the album folder to Google Drive Trash (recoverable for 30 days) and hides it from the website."
+        confirmLabel="Move to Trash"
+        onConfirm={confirmTrashAlbum}
+        onCancel={() => setTrashingAlbum(null)}
       />
     </>
   );

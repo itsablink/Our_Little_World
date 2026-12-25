@@ -7,12 +7,16 @@ import CategoryEventTree from "./CategoryEventTree";
 import GlassButton from "./GlassButton";
 import NewAlbumModal from "./NewAlbumModal";
 import UploadMediaModal from "./UploadMediaModal";
+import RenameAlbumModal from "./RenameAlbumModal";
+import ConfirmDialog from "./ConfirmDialog";
 
 export default function CategoryPhotosClient({ initialCategory, years }) {
   const router = useRouter();
   const [category, setCategory] = useState(initialCategory);
   const [newAlbumOpen, setNewAlbumOpen] = useState(false);
   const [uploadTarget, setUploadTarget] = useState(null);
+  const [renamingAlbum, setRenamingAlbum] = useState(null);
+  const [trashingAlbum, setTrashingAlbum] = useState(null);
 
   function handleAlbumCreated(newEvent) {
     setCategory((prev) => ({
@@ -30,6 +34,20 @@ export default function CategoryPhotosClient({ initialCategory, years }) {
     }));
   }
 
+  function updateTreeItem(list, eventId, updater) {
+    return (list || [])
+      .map((item) => {
+        if (item.events) {
+          return { ...item, events: updateTreeItem(item.events, eventId, updater) };
+        }
+        if (item.id === eventId) {
+          return updater(item);
+        }
+        return item;
+      })
+      .filter(Boolean);
+  }
+
   async function handleAssignYear(eventId, yearVal) {
     const res = await fetch("/api/events", {
       method: "PATCH",
@@ -43,23 +61,50 @@ export default function CategoryPhotosClient({ initialCategory, years }) {
       return;
     }
 
-    function updateItems(list) {
-      return (list || []).map((item) => {
-        if (item.events) {
-          return { ...item, events: updateItems(item.events) };
-        }
-        if (item.id === eventId) {
-          return { ...item, year: data.event.year };
-        }
-        return item;
-      });
-    }
-
     setCategory((prev) => ({
       ...prev,
-      events: updateItems(prev.events)
+      events: updateTreeItem(prev.events, eventId, (item) => ({ ...item, year: data.event.year }))
     }));
     router.refresh();
+  }
+
+  function handleAlbumRenamed(updatedEvent) {
+    setCategory((prev) => ({
+      ...prev,
+      events: updateTreeItem(prev.events, updatedEvent.id, (item) => ({
+        ...item,
+        label: updatedEvent.label,
+        year: updatedEvent.year
+      }))
+    }));
+  }
+
+  async function confirmTrashAlbum() {
+    if (!trashingAlbum) return;
+    try {
+      const res = await fetch("/api/drive/folders/trash", {
+        method: "POST",
+        cache: "no-store",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          eventId: trashingAlbum.id,
+          driveFolderId: trashingAlbum.driveFolderId
+        })
+      });
+      const data = await res.json();
+      if (!res.ok || !data.ok) {
+        throw new Error(data.error || "Failed to move album to Drive Trash");
+      }
+      setCategory((prev) => ({
+        ...prev,
+        events: updateTreeItem(prev.events, trashingAlbum.id, () => null)
+      }));
+      setTrashingAlbum(null);
+      router.refresh();
+    } catch (err) {
+      alert(err.message || "Failed to move album to Drive Trash");
+      setTrashingAlbum(null);
+    }
   }
 
   return (
@@ -97,6 +142,8 @@ export default function CategoryPhotosClient({ initialCategory, years }) {
               label: item.label
             })
           }
+          onRenameClick={(item) => setRenamingAlbum(item)}
+          onTrashClick={(item) => setTrashingAlbum(item)}
         />
       </div>
 
@@ -113,6 +160,22 @@ export default function CategoryPhotosClient({ initialCategory, years }) {
         onClose={() => setUploadTarget(null)}
         targetFolderId={uploadTarget?.driveFolderId}
         folderLabel={uploadTarget?.label || category.label}
+      />
+
+      <RenameAlbumModal
+        album={renamingAlbum}
+        onClose={() => setRenamingAlbum(null)}
+        onRenamed={handleAlbumRenamed}
+        availableYears={years}
+      />
+
+      <ConfirmDialog
+        open={Boolean(trashingAlbum)}
+        title={`Move "${trashingAlbum?.label || "album"}" to Google Drive Trash?`}
+        message="This moves the album folder to Google Drive Trash (recoverable for 30 days) and hides it from the website."
+        confirmLabel="Move to Trash"
+        onConfirm={confirmTrashAlbum}
+        onCancel={() => setTrashingAlbum(null)}
       />
     </>
   );
