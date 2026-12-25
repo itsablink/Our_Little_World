@@ -5,6 +5,31 @@ import { motion, AnimatePresence } from "framer-motion";
 import { CheckCircle2, Film, RefreshCw, Upload, X, AlertCircle } from "lucide-react";
 import GlassButton from "./GlassButton";
 
+const VIDEO_EXT_RE = /\.(mov|mp4|m4v|webm|avi|mkv)$/i;
+const IMAGE_EXT_RE = /\.(jpe?g|png|webp|heic|heif|gif)$/i;
+
+function resolveClientMimeType(file) {
+  if (file.type && file.type !== "application/octet-stream") return file.type;
+  const name = file.name || "";
+  if (/\.mov$/i.test(name)) return "video/quicktime";
+  if (/\.mp4$/i.test(name)) return "video/mp4";
+  if (/\.m4v$/i.test(name)) return "video/x-m4v";
+  if (/\.webm$/i.test(name)) return "video/webm";
+  if (/\.avi$/i.test(name)) return "video/x-msvideo";
+  if (/\.mkv$/i.test(name)) return "video/x-matroska";
+  if (/\.jpe?g$/i.test(name)) return "image/jpeg";
+  if (/\.png$/i.test(name)) return "image/png";
+  if (/\.webp$/i.test(name)) return "image/webp";
+  if (/\.heic$/i.test(name)) return "image/heic";
+  if (/\.gif$/i.test(name)) return "image/gif";
+  return file.type || "application/octet-stream";
+}
+
+function isAcceptedMediaFile(file) {
+  if (file.type.startsWith("image/") || file.type.startsWith("video/")) return true;
+  return IMAGE_EXT_RE.test(file.name || "") || VIDEO_EXT_RE.test(file.name || "");
+}
+
 function formatBytes(bytes) {
   if (!bytes || bytes <= 0) return "0 KB";
   const units = ["B", "KB", "MB", "GB"];
@@ -17,6 +42,54 @@ function formatBytes(bytes) {
   return `${val.toFixed(idx === 0 ? 0 : 1)} ${units[idx]}`;
 }
 
+function uploadDirectToSessionUrl({ sessionUrl, file, mimeType, targetFolderId, onProgress }) {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open("PUT", sessionUrl, true);
+    xhr.setRequestHeader("Content-Type", mimeType);
+
+    xhr.upload.onprogress = (evt) => {
+      if (evt.lengthComputable && onProgress) {
+        onProgress(Math.round((evt.loaded / evt.total) * 100));
+      }
+    };
+
+    xhr.onload = () => {
+      if (xhr.status >= 200 && xhr.status < 300) {
+        try {
+          const parsed = JSON.parse(xhr.responseText || "{}");
+          const fileId = parsed.id;
+          resolve({
+            id: fileId,
+            name: parsed.name || file.name,
+            mimeType: parsed.mimeType || mimeType,
+            parentId: parsed.parents?.[0] || targetFolderId || null,
+            webViewLink: parsed.webViewLink || (fileId ? `https://drive.google.com/file/d/${fileId}/view` : ""),
+            viewUrl: fileId ? `https://lh3.googleusercontent.com/d/${fileId}` : ""
+          });
+        } catch {
+          reject(new Error("Invalid response from Google Drive after upload"));
+        }
+      } else {
+        let errMsg = `Drive upload failed (${xhr.status})`;
+        try {
+          const errJson = JSON.parse(xhr.responseText || "{}");
+          if (errJson?.error?.message) errMsg = errJson.error.message;
+        } catch {
+          // ignore
+        }
+        reject(new Error(errMsg));
+      }
+    };
+
+    xhr.onerror = () => {
+      reject(new Error("Network error during direct Drive upload"));
+    };
+
+    xhr.send(file);
+  });
+}
+
 export default function UploadMediaModal({ open, onClose, targetFolderId, folderLabel = "Album", onUploaded }) {
   const [queue, setQueue] = useState([]);
   const [isDragging, setIsDragging] = useState(false);
@@ -25,7 +98,6 @@ export default function UploadMediaModal({ open, onClose, targetFolderId, folder
   const [progressPct, setProgressPct] = useState(0);
   const previewUrlsRef = useRef(new Set());
 
-  // Revoke any remaining object URLs on unmount to prevent memory leaks
   useEffect(() => {
     const urls = previewUrlsRef.current;
     return () => {
@@ -42,13 +114,12 @@ export default function UploadMediaModal({ open, onClose, targetFolderId, folder
   }
 
   function addFiles(fileList) {
-    const incoming = Array.from(fileList || []).filter(
-      (f) => f.type.startsWith("image/") || f.type.startsWith("video/")
-    );
+    const incoming = Array.from(fileList || []).filter(isAcceptedMediaFile);
     if (incoming.length === 0) return;
 
     const newItems = incoming.map((file) => {
-      const isImage = file.type.startsWith("image/");
+      const mimeType = resolveClientMimeType(file);
+      const isImage = mimeType.startsWith("image/");
       const previewUrl = isImage ? URL.createObjectURL(file) : null;
       if (previewUrl) previewUrlsRef.current.add(previewUrl);
 
@@ -56,10 +127,12 @@ export default function UploadMediaModal({ open, onClose, targetFolderId, folder
         id: `${file.name}-${file.size}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
         file,
         name: file.name,
+        mimeType,
         sizeLabel: formatBytes(file.size),
         isImage,
-        isVideo: file.type.startsWith("video/"),
+        isVideo: mimeType.startsWith("video/"),
         previewUrl,
+        fileProgress: 0,
         status: "queued", // queued | uploading | done | error
         error: "",
         result: null
@@ -96,40 +169,58 @@ export default function UploadMediaModal({ open, onClose, targetFolderId, folder
         prev.map((item) => {
           if (item.id === itemId) {
             currentItem = item;
-            return { ...item, status: "uploading", error: "" };
+            return { ...item, status: "uploading", fileProgress: 0, error: "" };
           }
           return item;
         })
       );
 
-      // Read file reference safely
-      const fileToUpload = currentItem?.file || queue.find((q) => q.id === itemId)?.file;
+      const snapshot = currentItem || queue.find((q) => q.id === itemId);
+      const fileToUpload = snapshot?.file;
       if (!fileToUpload) {
         completed += 1;
         continue;
       }
 
       try {
-        const formData = new FormData();
-        formData.append("file", fileToUpload);
-        formData.append("type", "media");
-        if (targetFolderId) {
-          formData.append("targetFolderId", targetFolderId);
-        }
-
-        const res = await fetch("/api/drive/upload", {
+        // Step 1: Ask backend OAuth 2.0 route for a resumable Drive upload session URL
+        const sessionRes = await fetch("/api/drive/upload-session", {
           method: "POST",
-          body: formData
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            fileName: fileToUpload.name,
+            mimeType: snapshot.mimeType,
+            fileSize: fileToUpload.size,
+            targetFolderId: targetFolderId || undefined,
+            type: "media"
+          })
         });
-        const data = await res.json();
-        if (!res.ok || !data.ok) {
-          throw new Error(data.error || "Upload failed");
+        const sessionData = await sessionRes.json();
+        if (!sessionRes.ok || !sessionData.ok || !sessionData.sessionUrl) {
+          throw new Error(sessionData.error || "Failed to initiate resumable upload session");
         }
 
-        uploadedResults.push(data);
+        // Step 2: Upload bytes directly from browser to Google Drive (bypasses Vercel 4.5 MB limit)
+        const uploaded = await uploadDirectToSessionUrl({
+          sessionUrl: sessionData.sessionUrl,
+          file: fileToUpload,
+          mimeType: sessionData.mimeType || snapshot.mimeType,
+          targetFolderId: sessionData.targetFolderId,
+          onProgress: (pct) => {
+            setQueue((prev) =>
+              prev.map((item) => (item.id === itemId ? { ...item, fileProgress: pct } : item))
+            );
+            const overall = Math.round(((i + pct / 100) / total) * 100);
+            setProgressPct(overall);
+          }
+        });
+
+        uploadedResults.push(uploaded);
         setQueue((prev) =>
           prev.map((item) =>
-            item.id === itemId ? { ...item, status: "done", error: "", result: data } : item
+            item.id === itemId
+              ? { ...item, status: "done", fileProgress: 100, error: "", result: uploaded }
+              : item
           )
         );
       } catch (err) {
@@ -148,7 +239,6 @@ export default function UploadMediaModal({ open, onClose, targetFolderId, folder
     setProgressText(`Finished ${completed} of ${total}`);
     setUploading(false);
 
-    // Refresh Drive file list if at least one file succeeded
     if (uploadedResults.length > 0) {
       let refreshedFiles = null;
       if (targetFolderId) {
@@ -232,7 +322,6 @@ export default function UploadMediaModal({ open, onClose, targetFolderId, folder
             </div>
 
             <form onSubmit={handleUploadQueued} className="flex flex-col gap-4 overflow-hidden">
-              {/* Multi-file dropzone */}
               <label
                 onDragOver={(e) => {
                   e.preventDefault();
@@ -257,11 +346,11 @@ export default function UploadMediaModal({ open, onClose, targetFolderId, folder
                   Drop photos or videos here, or tap to choose
                 </span>
                 <span className="text-xs text-inkrose/55">
-                  Select multiple images &amp; videos at once — saved directly to Google Drive
+                  Supports images, .MOV, .MP4 &amp; large videos (direct resumable upload)
                 </span>
                 <input
                   type="file"
-                  accept="image/*,video/*"
+                  accept="image/*,video/*,.mov,.MOV,.mp4,.MP4,.m4v,.webm"
                   multiple
                   disabled={uploading}
                   className="hidden"
@@ -274,7 +363,6 @@ export default function UploadMediaModal({ open, onClose, targetFolderId, folder
                 />
               </label>
 
-              {/* Overall Progress Bar */}
               {(uploading || progressText) && (
                 <div className="flex flex-col gap-1.5">
                   <div className="flex items-center justify-between text-xs font-semibold text-wine">
@@ -290,7 +378,6 @@ export default function UploadMediaModal({ open, onClose, targetFolderId, folder
                 </div>
               )}
 
-              {/* Preview Queue List */}
               {queue.length > 0 && (
                 <div className="max-h-60 overflow-y-auto flex flex-col gap-2 pr-1">
                   {queue.map((item) => (
@@ -312,18 +399,25 @@ export default function UploadMediaModal({ open, onClose, targetFolderId, folder
 
                       <div className="flex-1 min-w-0 text-left">
                         <p className="text-xs font-semibold text-wine truncate">{item.name}</p>
-                        <div className="flex items-center gap-2 mt-0.5">
+                        <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 mt-0.5">
                           <span className="text-[11px] text-inkrose/55">{item.sizeLabel}</span>
                           {item.status === "queued" && (
                             <span className="text-[11px] text-inkrose/60 font-medium">Queued</span>
                           )}
                           {item.status === "uploading" && (
-                            <span className="text-[11px] text-rose font-semibold">Uploading...</span>
+                            <span className="text-[11px] text-rose font-semibold">
+                              Uploading... {item.fileProgress > 0 ? `${item.fileProgress}%` : ""}
+                            </span>
                           )}
                           {item.status === "done" && (
                             <span className="inline-flex items-center gap-1 text-[11px] text-wine font-semibold">
                               <CheckCircle2 size={12} className="text-rose" />
                               Uploaded ✓
+                              {item.result?.parentId && (
+                                <span className="text-[10px] text-inkrose/50 font-normal">
+                                  ({item.result.parentId.slice(0, 8)}…)
+                                </span>
+                              )}
                               {item.result?.webViewLink && (
                                 <a
                                   href={item.result.webViewLink}
@@ -337,7 +431,7 @@ export default function UploadMediaModal({ open, onClose, targetFolderId, folder
                             </span>
                           )}
                           {item.status === "error" && (
-                            <span className="inline-flex items-center gap-1 text-[11px] text-rose font-semibold truncate">
+                            <span className="inline-flex items-center gap-1 text-[11px] text-rose font-semibold">
                               <AlertCircle size={12} className="shrink-0" />
                               Failed ({item.error})
                             </span>
@@ -361,7 +455,6 @@ export default function UploadMediaModal({ open, onClose, targetFolderId, folder
                 </div>
               )}
 
-              {/* Footer Actions */}
               <div className="flex flex-wrap items-center justify-end gap-3 mt-1">
                 {failedCount > 0 && !uploading && (
                   <GlassButton

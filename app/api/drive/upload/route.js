@@ -5,11 +5,26 @@ import {
   getLettersFolderId,
   getRootFolderId,
   validateAllowedFolder,
-  uploadFileToDrive
+  uploadFileToDrive,
+  extractDriveErrorMessage
 } from "@/lib/driveClient";
 import { createLetter } from "@/lib/db/letterService";
 
 // Note: No DELETE handler by design (No Delete Policy).
+
+function resolveMimeType(file) {
+  if (file.type && file.type !== "application/octet-stream") return file.type;
+  const lower = String(file.name || "").toLowerCase();
+  if (lower.endsWith(".mov")) return "video/quicktime";
+  if (lower.endsWith(".mp4")) return "video/mp4";
+  if (lower.endsWith(".m4v")) return "video/x-m4v";
+  if (lower.endsWith(".webm")) return "video/webm";
+  if (lower.endsWith(".jpg") || lower.endsWith(".jpeg")) return "image/jpeg";
+  if (lower.endsWith(".png")) return "image/png";
+  if (lower.endsWith(".webp")) return "image/webp";
+  if (lower.endsWith(".pdf")) return "application/pdf";
+  return file.type || "application/octet-stream";
+}
 
 export async function POST(request) {
   const authError = requireAuth(request);
@@ -56,7 +71,7 @@ export async function POST(request) {
     const uploaded = await uploadFileToDrive({
       buffer,
       fileName: file.name || `upload-${Date.now()}`,
-      mimeType: file.type || "application/octet-stream",
+      mimeType: resolveMimeType(file),
       targetFolderId
     });
 
@@ -81,6 +96,6 @@ export async function POST(request) {
     });
   } catch (error) {
     console.error("[API /api/drive/upload POST Error]", error);
-    return NextResponse.json({ ok: false, error: error.message || "Failed to upload file to Drive" }, { status: 500 });
+    return NextResponse.json({ ok: false, error: extractDriveErrorMessage(error) }, { status: 500 });
   }
 }

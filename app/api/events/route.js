@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { requireAuth } from "@/lib/session";
 import { listEvents, createEvent, updateEventMetadata } from "@/lib/db/eventService";
+import { ensureYearExists } from "@/lib/db/yearService";
 import { buildCategoriesFromEvents } from "@/lib/photoIndex";
 
 // Note: No DELETE handler by design (No Delete Policy).
@@ -36,6 +37,9 @@ export async function POST(request) {
       driveUrl: body.driveUrl || "",
       driveFolderId: body.driveFolderId || null
     });
+    if (event.year) {
+      await ensureYearExists(event.year);
+    }
     return NextResponse.json({ ok: true, event });
   } catch (error) {
     console.error("[API /api/events POST Error]", error);
@@ -58,6 +62,9 @@ export async function PATCH(request) {
       categoryId: body.categoryId,
       parentGroup: body.parentGroup
     });
+    if (event.year) {
+      await ensureYearExists(event.year);
+    }
     return NextResponse.json({ ok: true, event });
   } catch (error) {
     console.error("[API /api/events PATCH Error]", error);
