@@ -33,7 +33,8 @@ export async function GET(request, { params }) {
         ok: true,
         configured: false,
         photos: [],
-        message: "Google Drive Service Account is not configured yet (missing GOOGLE_SERVICE_ACCOUNT_EMAIL / GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY)."
+        message:
+          "Google Drive OAuth 2.0 is not configured yet (missing GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, or GOOGLE_REFRESH_TOKEN)."
       });
     }
 

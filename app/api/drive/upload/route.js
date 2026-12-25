@@ -21,7 +21,7 @@ export async function POST(request) {
         {
           ok: false,
           error:
-            "Google Drive Service Account is not configured yet (missing GOOGLE_SERVICE_ACCOUNT_EMAIL / GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY)."
+            "Google Drive OAuth 2.0 is not configured yet (missing GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, or GOOGLE_REFRESH_TOKEN)."
         },
         { status: 503 }
       );
